@@ -1,2 +1,2 @@
 # Whispr
-A chat app.
+A chat app which is fast.
