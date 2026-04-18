@@ -1,0 +1,22 @@
+{
+  "name": "whispr",
+  "private": true,
+  "packageManager": "bun@latest",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"bun run dev:web\" \"bun run dev:api\"",
+    "dev:web": "bun --filter @whispr/web dev",
+    "dev:api": "bun --filter @whispr/api dev",
+    "build": "bun run build:web && bun run build:api",
+    "build:web": "bun --filter @whispr/web build",
+    "build:api": "bun --filter @whispr/api build",
+    "typecheck": "bun --filter '*' typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "latest",
+    "typescript": "latest"
+  }
+}
