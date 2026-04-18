@@ -55,6 +55,36 @@ docs/
 - Ran `bun run typecheck`
 - Ran `bun run build`
 
+## Database Setup
+
+Date: 2026-04-18
+
+### What was added
+
+- Configured `packages/db` to use `Drizzle ORM` with `PostgreSQL`.
+- Added `drizzle-kit` for schema generation, migrations, and local database tooling.
+- Added a reusable Drizzle PostgreSQL client setup.
+- Added initial schema files for:
+  - users
+  - sessions
+  - servers
+  - server members
+  - channels
+  - messages
+
+### Database commands
+
+```bash
+bun --filter @whispr/db db:generate
+bun --filter @whispr/db db:migrate
+bun --filter @whispr/db db:studio
+```
+
+### Environment
+
+- `DATABASE_URL` is required for Drizzle commands and runtime database connections.
+- Added `.env.example` files at the root, `apps/api`, and `packages/db`.
+
 ## Working Workflow
 
 ### Current product direction
