@@ -43,7 +43,7 @@ docs/      Planning and project docs
 
 - package manager: `bun`
 - monorepo: Bun workspaces
-- frontend: `Next.js`
+- frontend: `Next.js` + `Tailwind CSS`
 - backend: `Bun` + `Hono`
 - database layer: `Drizzle`
 - language: `TypeScript`

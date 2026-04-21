@@ -1,12 +1,7 @@
+@import "tailwindcss";
+
 :root {
   color-scheme: dark;
-  --bg: #07111f;
-  --panel: rgba(12, 24, 43, 0.78);
-  --panel-border: rgba(148, 163, 184, 0.18);
-  --text: #e2e8f0;
-  --muted: #94a3b8;
-  --accent: #22d3ee;
-  --accent-strong: #38bdf8;
 }
 
 * {
@@ -17,102 +12,13 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background:
-    radial-gradient(circle at top, rgba(34, 211, 238, 0.18), transparent 30%),
-    linear-gradient(180deg, #020617 0%, var(--bg) 100%);
-  color: var(--text);
   font-family: Arial, Helvetica, sans-serif;
 }
 
 body {
   min-height: 100vh;
-}
-
-.page-shell {
-  width: min(1100px, calc(100% - 32px));
-  margin: 0 auto;
-  padding: 72px 0;
-}
-
-.hero {
-  padding: 32px;
-  border: 1px solid var(--panel-border);
-  border-radius: 24px;
-  background: var(--panel);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 24px 80px rgba(2, 6, 23, 0.35);
-}
-
-.eyebrow {
-  margin: 0 0 12px;
-  color: var(--accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.hero h1 {
-  margin: 0;
-  max-width: 12ch;
-  font-size: clamp(2.8rem, 8vw, 5.8rem);
-  line-height: 0.95;
-}
-
-.lede {
-  max-width: 720px;
-  margin: 20px 0 0;
-  color: var(--muted);
-  font-size: 1.1rem;
-  line-height: 1.7;
-}
-
-.badge {
-  display: inline-flex;
-  margin-top: 24px;
-  padding: 10px 14px;
-  border: 1px solid rgba(34, 211, 238, 0.3);
-  border-radius: 999px;
-  background: rgba(8, 47, 73, 0.55);
-  color: var(--accent);
-  font-size: 0.95rem;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  margin-top: 24px;
-}
-
-.card {
-  padding: 24px;
-  border: 1px solid var(--panel-border);
-  border-radius: 20px;
-  background: rgba(9, 18, 33, 0.88);
-}
-
-.card h2 {
-  margin: 0 0 12px;
-  font-size: 1.1rem;
-}
-
-.card p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-@media (max-width: 800px) {
-  .page-shell {
-    padding: 32px 0 48px;
-  }
-
-  .hero {
-    padding: 24px;
-  }
-
-  .grid {
-    grid-template-columns: 1fr;
-  }
+  background:
+    radial-gradient(circle at top, rgba(34, 211, 238, 0.18), transparent 30%),
+    linear-gradient(180deg, #020617 0%, #07111f 100%);
+  color: #e2e8f0;
 }
