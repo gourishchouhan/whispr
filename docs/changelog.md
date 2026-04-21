@@ -27,6 +27,7 @@ docs/
 ### Web app
 
 - Set up `apps/web` with Next.js App Router.
+- Added `Tailwind CSS` to the web app styling stack.
 - Added a starter homepage that explains the monorepo layout.
 - Added base styling for the landing page.
 - Added scripts for development, build, and typechecking.
