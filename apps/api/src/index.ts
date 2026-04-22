@@ -5,10 +5,22 @@ import {
   getDatabaseSummary,
   getDatabasePackageName,
 } from "@whispr/db";
+import { auth } from "./routes/auth";
+import { serverRoutes } from "./routes/servers";
 
 const app = new Hono();
+const frontendOrigin = process.env.FRONTEND_ORIGIN ?? "http://localhost:3000";
 
-app.use("*", cors());
+app.use(
+  "*",
+  cors({
+    origin: frontendOrigin,
+    credentials: true,
+  }),
+);
+
+app.route("/auth", auth);
+app.route("/servers", serverRoutes);
 
 app.get("/health", async (c) => {
   const databaseConnected = await checkDatabaseConnection();
@@ -24,7 +36,7 @@ app.get("/health", async (c) => {
 app.get("/", (c) => {
   return c.json({
     message: "Whispr backend is running.",
-    nextStep: "Add auth, servers, and messaging routes under apps/api/src.",
+    nextStep: "Build server, channel, and messaging routes on top of the auth layer.",
   });
 });
 
