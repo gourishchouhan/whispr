@@ -6,6 +6,7 @@ import {
   getDatabasePackageName,
 } from "@whispr/db";
 import { auth } from "./routes/auth";
+import { serverRoutes } from "./routes/servers";
 
 const app = new Hono();
 const frontendOrigin = process.env.FRONTEND_ORIGIN ?? "http://localhost:3000";
@@ -19,6 +20,7 @@ app.use(
 );
 
 app.route("/auth", auth);
+app.route("/servers", serverRoutes);
 
 app.get("/health", async (c) => {
   const databaseConnected = await checkDatabaseConnection();
