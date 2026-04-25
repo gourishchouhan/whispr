@@ -8,10 +8,22 @@ export type WorkspaceChannel = {
   createdAt: string;
 };
 
+export type WorkspaceMessage = {
+  id: string;
+  body: string;
+  createdAt: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  channelId: string;
+  serverId: string;
+};
+
 export type WorkspaceServer = {
   id: string;
   name: string;
   slug: string;
+  inviteCode: string;
   description: string | null;
   ownerId: string;
   membershipRole: "owner" | "admin" | "member";
@@ -29,6 +41,18 @@ type ServerResponse = {
 
 type ChannelResponse = {
   channel: WorkspaceChannel;
+};
+
+type JoinServerResponse = {
+  server: WorkspaceServer;
+};
+
+type MessageListResponse = {
+  messages: WorkspaceMessage[];
+};
+
+type MessageResponse = {
+  message: WorkspaceMessage;
 };
 
 async function readResponse<T>(response: Response): Promise<T> {
@@ -75,4 +99,39 @@ export async function createChannel(serverId: string, payload: { name: string; d
   });
 
   return readResponse<ChannelResponse>(response);
+}
+
+export async function joinServer(inviteCode: string) {
+  const response = await fetch(getApiUrl("/servers/join"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    credentials: "include",
+    body: JSON.stringify({ inviteCode }),
+  });
+
+  return readResponse<JoinServerResponse>(response);
+}
+
+export async function listMessages(serverId: string, channelId: string) {
+  const response = await fetch(getApiUrl(`/servers/${serverId}/channels/${channelId}/messages`), {
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  return readResponse<MessageListResponse>(response);
+}
+
+export async function createMessage(serverId: string, channelId: string, payload: { body: string }) {
+  const response = await fetch(getApiUrl(`/servers/${serverId}/channels/${channelId}/messages`), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+
+  return readResponse<MessageResponse>(response);
 }

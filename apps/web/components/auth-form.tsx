@@ -82,22 +82,22 @@ export function AuthForm({ mode }: AuthFormProps) {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="flex items-center px-4 py-10 sm:px-6 lg:px-10">
-        <div className="mx-auto w-full max-w-md rounded-[2rem] border border-white/10 bg-slate-950/65 p-6 shadow-2xl shadow-slate-950/40 backdrop-blur sm:p-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-400">{content.eyebrow}</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-50 sm:text-4xl">
+    <div className="grid min-h-screen lg:grid-cols-[minmax(0,1fr)_360px]">
+      <section className="flex items-center px-5 py-10 sm:px-8">
+        <div className="mx-auto w-full max-w-md border border-white/12 bg-black p-6 sm:p-8">
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">{content.eyebrow}</p>
+          <h1 className="mt-4 text-3xl font-medium tracking-[-0.04em] text-white sm:text-4xl">
             {content.title}
           </h1>
-          <p className="mt-3 text-sm leading-6 text-slate-400">{content.description}</p>
+          <p className="mt-3 text-sm leading-6 text-white/62">{content.description}</p>
 
           <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
             {mode === "register" ? (
               <>
                 <label className="block">
-                  <span className="mb-2 block text-sm text-slate-300">Username</span>
+                  <span className="mb-2 block text-sm text-white/78">Username</span>
                   <input
-                    className="w-full rounded-2xl border border-white/10 bg-slate-900/90 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/60"
+                    className="w-full border border-white/15 bg-black px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                     value={formValues.username}
                     onChange={(event) => updateField("username", event.target.value)}
                     placeholder="gourish"
@@ -107,9 +107,9 @@ export function AuthForm({ mode }: AuthFormProps) {
                 </label>
 
                 <label className="block">
-                  <span className="mb-2 block text-sm text-slate-300">Display name</span>
+                  <span className="mb-2 block text-sm text-white/78">Display name</span>
                   <input
-                    className="w-full rounded-2xl border border-white/10 bg-slate-900/90 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/60"
+                    className="w-full border border-white/15 bg-black px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                     value={formValues.displayName}
                     onChange={(event) => updateField("displayName", event.target.value)}
                     placeholder="Gourish"
@@ -119,9 +119,9 @@ export function AuthForm({ mode }: AuthFormProps) {
                 </label>
 
                 <label className="block">
-                  <span className="mb-2 block text-sm text-slate-300">Email</span>
+                  <span className="mb-2 block text-sm text-white/78">Email</span>
                   <input
-                    className="w-full rounded-2xl border border-white/10 bg-slate-900/90 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/60"
+                    className="w-full border border-white/15 bg-black px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                     type="email"
                     value={formValues.email}
                     onChange={(event) => updateField("email", event.target.value)}
@@ -133,9 +133,9 @@ export function AuthForm({ mode }: AuthFormProps) {
               </>
             ) : (
               <label className="block">
-                <span className="mb-2 block text-sm text-slate-300">Email or username</span>
+                <span className="mb-2 block text-sm text-white/78">Email or username</span>
                 <input
-                  className="w-full rounded-2xl border border-white/10 bg-slate-900/90 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/60"
+                  className="w-full border border-white/15 bg-black px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                   value={formValues.emailOrUsername}
                   onChange={(event) => updateField("emailOrUsername", event.target.value)}
                   placeholder="gourish@example.com"
@@ -146,9 +146,9 @@ export function AuthForm({ mode }: AuthFormProps) {
             )}
 
             <label className="block">
-              <span className="mb-2 block text-sm text-slate-300">Password</span>
+              <span className="mb-2 block text-sm text-white/78">Password</span>
               <input
-                className="w-full rounded-2xl border border-white/10 bg-slate-900/90 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/60"
+                className="w-full border border-white/15 bg-black px-4 py-3 text-sm text-white outline-none transition focus:border-white"
                 type="password"
                 value={formValues.password}
                 onChange={(event) => updateField("password", event.target.value)}
@@ -159,7 +159,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             </label>
 
             {error ? (
-              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+              <div className="border border-white/20 bg-white/6 px-4 py-3 text-sm text-white">
                 {error}
               </div>
             ) : null}
@@ -167,36 +167,36 @@ export function AuthForm({ mode }: AuthFormProps) {
             <button
               type="submit"
               disabled={isPending}
-              className="w-full rounded-2xl bg-cyan-400 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full border border-white bg-white px-4 py-3 text-sm font-medium text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isPending ? "Working..." : content.action}
             </button>
           </form>
 
-          <p className="mt-6 text-sm text-slate-400">
+          <p className="mt-6 text-sm text-white/62">
             {content.alternateLabel}{" "}
-            <Link className="font-medium text-cyan-300 hover:text-cyan-200" href={content.alternateHref}>
+            <Link className="font-medium text-white underline underline-offset-4" href={content.alternateHref}>
               {content.alternateAction}
             </Link>
           </p>
         </div>
       </section>
 
-      <aside className="hidden border-l border-white/10 bg-slate-950/40 px-10 py-10 lg:flex lg:flex-col lg:justify-between">
+      <aside className="hidden border-l border-white/12 px-8 py-10 lg:flex lg:flex-col lg:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-400">Whispr</p>
-          <h2 className="mt-4 max-w-xs text-4xl leading-tight font-semibold text-slate-50">
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Whispr</p>
+          <h2 className="mt-4 max-w-xs text-4xl leading-tight font-medium tracking-[-0.04em] text-white">
             A web-first communication platform with a real backend foundation.
           </h2>
-          <p className="mt-4 max-w-md text-base leading-7 text-slate-400">
+          <p className="mt-4 max-w-md text-base leading-7 text-white/62">
             The UI is catching up with the backend so authentication, servers, and channels can be tested through the product instead of only through API calls.
           </p>
         </div>
 
-        <div className="grid gap-3 text-sm text-slate-300">
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-4">Auth backed by Bun + Hono + Drizzle</div>
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-4">Session cookies shared with the API</div>
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-4">Ready for servers, channels, and real-time messaging next</div>
+        <div className="grid gap-px border border-white/12 bg-white/12 text-sm text-white/72">
+          <div className="bg-black p-4">Auth backed by Bun, Hono, and Drizzle</div>
+          <div className="bg-black p-4">Session cookies shared with the API</div>
+          <div className="bg-black p-4">Ready for servers, channels, and real-time messaging</div>
         </div>
       </aside>
     </div>

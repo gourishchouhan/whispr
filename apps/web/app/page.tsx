@@ -18,67 +18,65 @@ const sections = [
 
 export default function HomePage() {
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-18">
-      <section className="rounded-3xl border border-slate-400/20 bg-slate-950/60 p-6 shadow-2xl shadow-slate-950/30 backdrop-blur sm:p-8">
-        <p className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-cyan-400">
-          Whispr Monorepo
-        </p>
-        <h1 className="max-w-[12ch] text-5xl leading-none font-semibold tracking-tight text-slate-100 sm:text-7xl">
+    <main className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
+      <section className="border border-white/12 bg-black p-6 sm:p-8">
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Whispr</p>
+        <h1 className="mt-4 max-w-[13ch] text-4xl leading-tight font-medium tracking-[-0.04em] text-white sm:text-6xl">
           One workspace for the web app, backend, and shared database code.
         </h1>
-        <p className="mt-5 max-w-3xl text-base leading-7 text-slate-400 sm:text-lg sm:leading-8">
+        <p className="mt-5 max-w-3xl text-base leading-7 text-white/68">
           The repository is structured for the current web build while keeping the data layer ready
           for a future mobile client.
         </p>
-        <div className="mt-6 flex flex-wrap gap-3">
+        <div className="mt-8 flex flex-wrap gap-3">
           <Link
             href="/register"
-            className="rounded-full bg-cyan-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+            className="border border-white bg-white px-4 py-2 text-sm font-medium text-black transition hover:bg-transparent hover:text-white"
           >
             Create account
           </Link>
           <Link
             href="/login"
-            className="rounded-full border border-white/15 px-5 py-3 text-sm font-medium text-slate-100 transition hover:bg-white/5"
+            className="border border-white/18 px-4 py-2 text-sm font-medium text-white transition hover:border-white hover:bg-white/6"
           >
             Sign in
           </Link>
           <Link
             href="/app"
-            className="rounded-full border border-cyan-400/30 bg-cyan-950/40 px-5 py-3 text-sm font-medium text-cyan-200 transition hover:bg-cyan-950/60"
+            className="border border-white/18 px-4 py-2 text-sm font-medium text-white/78 transition hover:border-white hover:bg-white/6 hover:text-white"
           >
             Open app shell
           </Link>
         </div>
-        <div className="mt-6 inline-flex rounded-full border border-cyan-400/30 bg-cyan-950/50 px-4 py-2 text-sm text-cyan-300">
+        <div className="mt-8 inline-flex border border-white/12 px-4 py-2 text-sm text-white/62">
           Shared package: {getDatabasePackageName()}
         </div>
       </section>
 
-      <section className="mt-6 grid gap-4 md:grid-cols-3">
+      <section className="mt-6 grid gap-px border border-white/12 bg-white/12 md:grid-cols-3">
         {sections.map((section) => (
           <article
             key={section.title}
-            className="rounded-3xl border border-slate-400/20 bg-slate-950/80 p-6"
+            className="bg-black p-6"
           >
-            <h2 className="mb-3 text-lg font-semibold text-slate-100">{section.title}</h2>
-            <p className="text-sm leading-6 text-slate-400">{section.description}</p>
+            <h2 className="text-lg font-medium text-white">{section.title}</h2>
+            <p className="mt-3 text-sm leading-6 text-white/62">{section.description}</p>
           </article>
         ))}
       </section>
 
-      <section className="mt-6 rounded-[2rem] border border-dashed border-white/10 bg-slate-950/45 p-6 sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-400">What works now</p>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <section className="mt-6 border border-white/12 bg-black p-6 sm:p-8">
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">What works now</p>
+        <div className="mt-5 grid gap-6 md:grid-cols-2">
           <div>
-            <h2 className="text-xl font-semibold text-slate-100">Frontend auth flow</h2>
-            <p className="mt-3 text-sm leading-6 text-slate-400">
+            <h2 className="text-xl font-medium text-white">Frontend auth flow</h2>
+            <p className="mt-3 text-sm leading-6 text-white/62">
               Register and login screens are now connected to the backend auth routes. Sessions are stored in http-only cookies and used by the protected app page.
             </p>
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-slate-100">Ready for product UI</h2>
-            <p className="mt-3 text-sm leading-6 text-slate-400">
+            <h2 className="text-xl font-medium text-white">Ready for product UI</h2>
+            <p className="mt-3 text-sm leading-6 text-white/62">
               The next implementation step is the actual workspace shell: server list, channel list, and the first message timeline screen.
             </p>
           </div>

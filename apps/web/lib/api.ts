@@ -7,3 +7,11 @@ export function getApiBaseUrl() {
 export function getApiUrl(path: string) {
   return `${getApiBaseUrl()}${path}`;
 }
+
+export function getWebSocketBaseUrl() {
+  const apiUrl = getApiBaseUrl();
+  const url = new URL(apiUrl);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+
+  return url.toString().replace(/\/$/, "");
+}
