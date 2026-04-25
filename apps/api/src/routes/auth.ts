@@ -13,6 +13,7 @@ import {
 } from "../lib/auth";
 import { db } from "../lib/db";
 import { requireAuth, type AuthVariables } from "../middleware/auth";
+import { createWebSocketToken } from "../lib/realtime";
 
 type AppContext = {
   Variables: AuthVariables;
@@ -140,7 +141,10 @@ auth.post("/logout", async (c) => {
 });
 
 auth.get("/me", requireAuth, async (c) => {
-  return c.json({ user: c.get("authUser") });
+  const authUser = c.get("authUser");
+  const wsToken = createWebSocketToken(authUser.id);
+
+  return c.json({ user: authUser, wsToken });
 });
 
 auth.get("/sessions", requireAuth, async (c) => {

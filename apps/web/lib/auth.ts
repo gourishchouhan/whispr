@@ -12,6 +12,7 @@ export type AuthUser = {
 
 type AuthResponse = {
   user: AuthUser;
+  wsToken?: string;
 };
 
 type SessionListResponse = {
@@ -89,4 +90,22 @@ export async function getSessions() {
   });
 
   return readResponse<SessionListResponse>(response);
+}
+
+export function getSessionTokenFromDocument(cookieName = "whispr_session") {
+  if (typeof document === "undefined") {
+    return null;
+  }
+
+  const cookies = document.cookie.split(";");
+
+  for (const cookie of cookies) {
+    const [name, ...rest] = cookie.trim().split("=");
+
+    if (name === cookieName) {
+      return rest.join("=");
+    }
+  }
+
+  return null;
 }

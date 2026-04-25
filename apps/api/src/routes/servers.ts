@@ -1,8 +1,9 @@
-import { channels, serverMembers, servers } from "@whispr/db";
-import { and, asc, eq } from "drizzle-orm";
+import { channels, messages, serverMembers, servers, users } from "@whispr/db";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { db } from "../lib/db";
 import { requireAuth, type AuthVariables } from "../middleware/auth";
+import { broadcastToChannel } from "../lib/realtime";
 
 type AppContext = {
   Variables: AuthVariables;
@@ -59,6 +60,7 @@ serverRoutes.get("/", async (c) => {
       serverName: servers.name,
       serverSlug: servers.slug,
       serverDescription: servers.description,
+      serverInviteCode: servers.inviteCode,
       serverOwnerId: servers.ownerId,
       serverCreatedAt: servers.createdAt,
       channelId: channels.id,
@@ -77,6 +79,7 @@ serverRoutes.get("/", async (c) => {
     id: string;
     name: string;
     slug: string;
+    inviteCode: string;
     description: string | null;
     ownerId: string;
     membershipRole: string;
@@ -99,6 +102,7 @@ serverRoutes.get("/", async (c) => {
         name: row.serverName,
         slug: row.serverSlug,
         description: row.serverDescription,
+        inviteCode: row.serverInviteCode,
         ownerId: row.serverOwnerId,
         membershipRole: row.membershipRole,
         createdAt: row.serverCreatedAt,
@@ -191,6 +195,94 @@ serverRoutes.post("/", async (c) => {
   return c.json({ server: createdServer }, 201);
 });
 
+serverRoutes.post("/join", async (c) => {
+  const authUser = c.get("authUser");
+  const body = await c.req.json().catch(() => null);
+
+  if (!body || typeof body !== "object") {
+    return c.json({ error: "Invalid request body." }, 400);
+  }
+
+  const inviteCode = typeof body.inviteCode === "string" ? body.inviteCode.trim() : "";
+
+  if (!inviteCode) {
+    return c.json({ error: "Invite code is required." }, 400);
+  }
+
+  const server = await db.query.servers.findFirst({
+    where: eq(servers.inviteCode, inviteCode),
+  });
+
+  if (!server) {
+    return c.json({ error: "Invalid invite code." }, 404);
+  }
+
+  const existingMembership = await db.query.serverMembers.findFirst({
+    where: and(eq(serverMembers.serverId, server.id), eq(serverMembers.userId, authUser.id)),
+    columns: { id: true },
+  });
+
+  if (existingMembership) {
+    return c.json({ server }, 200);
+  }
+
+  await db.insert(serverMembers).values({
+    serverId: server.id,
+    userId: authUser.id,
+    role: "member",
+  });
+
+  const serverWithChannels = await db
+    .select({
+      membershipRole: serverMembers.role,
+      serverId: servers.id,
+      serverName: servers.name,
+      serverSlug: servers.slug,
+      serverDescription: servers.description,
+      serverInviteCode: servers.inviteCode,
+      serverOwnerId: servers.ownerId,
+      serverCreatedAt: servers.createdAt,
+      channelId: channels.id,
+      channelName: channels.name,
+      channelDescription: channels.description,
+      channelType: channels.type,
+      channelCreatedAt: channels.createdAt,
+    })
+    .from(serverMembers)
+    .innerJoin(servers, eq(serverMembers.serverId, servers.id))
+    .leftJoin(channels, eq(channels.serverId, servers.id))
+    .where(and(eq(serverMembers.userId, authUser.id), eq(serverMembers.serverId, server.id)))
+    .orderBy(asc(channels.createdAt));
+
+  const firstRow = serverWithChannels[0];
+
+  if (!firstRow) {
+    return c.json({ server }, 200);
+  }
+
+  const joinedServer = {
+    id: firstRow.serverId,
+    name: firstRow.serverName,
+    slug: firstRow.serverSlug,
+    description: firstRow.serverDescription,
+    inviteCode: firstRow.serverInviteCode,
+    ownerId: firstRow.serverOwnerId,
+    membershipRole: firstRow.membershipRole,
+    createdAt: firstRow.serverCreatedAt,
+    channels: serverWithChannels
+      .filter((row) => row.channelId)
+      .map((row) => ({
+        id: row.channelId!,
+        name: row.channelName ?? "",
+        description: row.channelDescription,
+        type: row.channelType ?? "text",
+        createdAt: row.channelCreatedAt ?? row.serverCreatedAt,
+      })),
+  };
+
+  return c.json({ server: joinedServer }, 200);
+});
+
 serverRoutes.post("/:serverId/channels", async (c) => {
   const authUser = c.get("authUser");
   const serverId = c.req.param("serverId");
@@ -242,6 +334,131 @@ serverRoutes.post("/:serverId/channels", async (c) => {
     .returning();
 
   return c.json({ channel: createdChannels[0] }, 201);
+});
+
+serverRoutes.get("/:serverId/channels/:channelId/messages", async (c) => {
+  const authUser = c.get("authUser");
+  const serverId = c.req.param("serverId");
+  const channelId = c.req.param("channelId");
+
+  const membership = await db.query.serverMembers.findFirst({
+    where: and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, authUser.id)),
+    columns: { id: true },
+  });
+
+  if (!membership) {
+    return c.json({ error: "Server not found." }, 404);
+  }
+
+  const channel = await db.query.channels.findFirst({
+    where: and(eq(channels.id, channelId), eq(channels.serverId, serverId)),
+    columns: { id: true },
+  });
+
+  if (!channel) {
+    return c.json({ error: "Channel not found." }, 404);
+  }
+
+  const messageRows = await db
+    .select({
+      id: messages.id,
+      body: messages.body,
+      createdAt: messages.createdAt,
+      channelId: messages.channelId,
+      serverId: channels.serverId,
+      authorId: users.id,
+      authorUsername: users.username,
+      authorDisplayName: users.displayName,
+    })
+    .from(messages)
+    .innerJoin(channels, eq(messages.channelId, channels.id))
+    .innerJoin(users, eq(messages.authorId, users.id))
+    .where(eq(messages.channelId, channelId))
+    .orderBy(desc(messages.createdAt))
+    .limit(50);
+
+  return c.json({ messages: messageRows.reverse() });
+});
+
+serverRoutes.post("/:serverId/channels/:channelId/messages", async (c) => {
+  const authUser = c.get("authUser");
+  const serverId = c.req.param("serverId");
+  const channelId = c.req.param("channelId");
+  const body = await c.req.json().catch(() => null);
+
+  if (!body || typeof body !== "object") {
+    return c.json({ error: "Invalid request body." }, 400);
+  }
+
+  const messageBody = typeof body.body === "string" ? body.body.trim() : "";
+
+  if (messageBody.length < 1 || messageBody.length > 2000) {
+    return c.json({ error: "Message must be between 1 and 2000 characters." }, 400);
+  }
+
+  const membership = await db.query.serverMembers.findFirst({
+    where: and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, authUser.id)),
+    columns: { id: true },
+  });
+
+  if (!membership) {
+    return c.json({ error: "Server not found." }, 404);
+  }
+
+  const channel = await db.query.channels.findFirst({
+    where: and(eq(channels.id, channelId), eq(channels.serverId, serverId)),
+    columns: { id: true },
+  });
+
+  if (!channel) {
+    return c.json({ error: "Channel not found." }, 404);
+  }
+
+  const createdMessages = await db
+    .insert(messages)
+    .values({
+      channelId,
+      authorId: authUser.id,
+      body: messageBody,
+    })
+    .returning({
+      id: messages.id,
+      body: messages.body,
+      createdAt: messages.createdAt,
+    });
+
+  const createdMessage = createdMessages[0];
+
+  if (!createdMessage) {
+    return c.json({ error: "Failed to create message." }, 500);
+  }
+
+  const payload = {
+    type: "message.created",
+    data: {
+      id: createdMessage.id,
+      body: createdMessage.body,
+      createdAt: createdMessage.createdAt,
+      channelId,
+      serverId,
+      authorId: authUser.id,
+      authorUsername: authUser.username,
+      authorDisplayName: authUser.displayName,
+    },
+  };
+
+  broadcastToChannel(channelId, payload);
+
+  return c.json({
+    message: {
+      ...createdMessage,
+      channelId,
+      serverId,
+      authorId: authUser.id,
+      authorUsername: authUser.username,
+      authorDisplayName: authUser.displayName,
+    },
+  }, 201);
 });
 
 export { serverRoutes };
