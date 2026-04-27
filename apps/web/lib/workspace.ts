@@ -1,58 +1,57 @@
 import { getApiUrl } from "./api";
 
-export type WorkspaceChannel = {
-  id: string;
-  name: string;
-  description: string | null;
-  type: "text" | "voice" | "video";
-  createdAt: string;
-};
-
-export type WorkspaceMessage = {
+export type DirectChatMessage = {
   id: string;
   body: string;
   createdAt: string;
   authorId: string;
   authorUsername: string;
   authorDisplayName: string;
-  channelId: string;
-  serverId: string;
+  conversationId: string;
 };
 
-export type WorkspaceServer = {
+export type FriendProfile = {
   id: string;
-  name: string;
-  slug: string;
-  inviteCode: string;
-  description: string | null;
-  ownerId: string;
-  membershipRole: "owner" | "admin" | "member";
-  createdAt: string;
-  channels: WorkspaceChannel[];
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  conversationId: string | null;
 };
 
-type ServerListResponse = {
-  servers: WorkspaceServer[];
+export type FriendRequest = {
+  id: string;
+  user: Omit<FriendProfile, "conversationId">;
 };
 
-type ServerResponse = {
-  server: WorkspaceServer;
+export type UserSearchResult = {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  relationship: "none" | "incoming_pending" | "outgoing_pending" | "friends";
 };
 
-type ChannelResponse = {
-  channel: WorkspaceChannel;
+type FriendOverviewResponse = {
+  friends: FriendProfile[];
+  incomingRequests: FriendRequest[];
+  outgoingRequests: FriendRequest[];
 };
 
-type JoinServerResponse = {
-  server: WorkspaceServer;
+type UserSearchResponse = {
+  users: UserSearchResult[];
 };
 
 type MessageListResponse = {
-  messages: WorkspaceMessage[];
+  messages: DirectChatMessage[];
 };
 
 type MessageResponse = {
-  message: WorkspaceMessage;
+  message: DirectChatMessage;
+};
+
+type AcceptFriendRequestResponse = {
+  ok: true;
+  conversationId: string | null;
 };
 
 async function readResponse<T>(response: Response): Promise<T> {
@@ -66,56 +65,51 @@ async function readResponse<T>(response: Response): Promise<T> {
   return data as T;
 }
 
-export async function listServers() {
-  const response = await fetch(getApiUrl("/servers"), {
+export async function listFriends() {
+  const response = await fetch(getApiUrl("/friends"), {
     credentials: "include",
     cache: "no-store",
   });
 
-  return readResponse<ServerListResponse>(response);
+  return readResponse<FriendOverviewResponse>(response);
 }
 
-export async function createServer(payload: { name: string; description?: string }) {
-  const response = await fetch(getApiUrl("/servers"), {
+export async function searchUsers(query: string) {
+  const url = new URL(getApiUrl("/users/search"));
+  url.searchParams.set("q", query);
+
+  const response = await fetch(url.toString(), {
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  return readResponse<UserSearchResponse>(response);
+}
+
+export async function sendFriendRequest(userId: string) {
+  const response = await fetch(getApiUrl("/friends/requests"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     credentials: "include",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ userId }),
   });
 
-  return readResponse<ServerResponse>(response);
+  return readResponse<{ ok: true; accepted?: boolean; conversationId?: string | null }>(response);
 }
 
-export async function createChannel(serverId: string, payload: { name: string; description?: string }) {
-  const response = await fetch(getApiUrl(`/servers/${serverId}/channels`), {
+export async function acceptFriendRequest(requestId: string) {
+  const response = await fetch(getApiUrl(`/friends/requests/${requestId}/accept`), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
     credentials: "include",
-    body: JSON.stringify(payload),
   });
 
-  return readResponse<ChannelResponse>(response);
+  return readResponse<AcceptFriendRequestResponse>(response);
 }
 
-export async function joinServer(inviteCode: string) {
-  const response = await fetch(getApiUrl("/servers/join"), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    credentials: "include",
-    body: JSON.stringify({ inviteCode }),
-  });
-
-  return readResponse<JoinServerResponse>(response);
-}
-
-export async function listMessages(serverId: string, channelId: string) {
-  const response = await fetch(getApiUrl(`/servers/${serverId}/channels/${channelId}/messages`), {
+export async function listDirectMessages(conversationId: string) {
+  const response = await fetch(getApiUrl(`/direct-chats/${conversationId}/messages`), {
     credentials: "include",
     cache: "no-store",
   });
@@ -123,8 +117,8 @@ export async function listMessages(serverId: string, channelId: string) {
   return readResponse<MessageListResponse>(response);
 }
 
-export async function createMessage(serverId: string, channelId: string, payload: { body: string }) {
-  const response = await fetch(getApiUrl(`/servers/${serverId}/channels/${channelId}/messages`), {
+export async function createDirectMessage(conversationId: string, payload: { body: string }) {
+  const response = await fetch(getApiUrl(`/direct-chats/${conversationId}/messages`), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
