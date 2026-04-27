@@ -3,41 +3,44 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { getCurrentUser, logout } from "../lib/auth";
 import {
-  createChannel,
-  createServer,
-  joinServer,
-  listServers,
-  listMessages,
-  createMessage,
-  type WorkspaceMessage,
-  type WorkspaceChannel,
-  type WorkspaceServer,
+  acceptFriendRequest,
+  createDirectMessage,
+  listDirectMessages,
+  listFriends,
+  searchUsers,
+  sendFriendRequest,
+  type DirectChatMessage,
+  type FriendProfile,
+  type FriendRequest,
+  type UserSearchResult,
 } from "../lib/workspace";
 import { useRouter } from "next/navigation";
 import { getWebSocketBaseUrl } from "../lib/api";
 
 type WorkspaceState = {
-  servers: WorkspaceServer[];
-  selectedServerId: string | null;
-  selectedChannelId: string | null;
-  messages: WorkspaceMessage[];
+  friends: FriendProfile[];
+  incomingRequests: FriendRequest[];
+  outgoingRequests: FriendRequest[];
+  selectedConversationId: string | null;
+  messages: DirectChatMessage[];
+  searchResults: UserSearchResult[];
 };
 
 const initialState: WorkspaceState = {
-  servers: [],
-  selectedServerId: null,
-  selectedChannelId: null,
+  friends: [],
+  incomingRequests: [],
+  outgoingRequests: [],
+  selectedConversationId: null,
   messages: [],
+  searchResults: [],
 };
 
 export function WorkspaceShell() {
   const router = useRouter();
   const [state, setState] = useState<WorkspaceState>(initialState);
   const [userName, setUserName] = useState<string | null>(null);
-  const [serverForm, setServerForm] = useState({ name: "", description: "" });
-  const [channelForm, setChannelForm] = useState({ name: "", description: "" });
   const [messageForm, setMessageForm] = useState({ body: "" });
-  const [inviteForm, setInviteForm] = useState({ code: "" });
+  const [searchForm, setSearchForm] = useState({ query: "" });
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [socketState, setSocketState] = useState<"idle" | "connected" | "disconnected">("idle");
@@ -46,33 +49,68 @@ export function WorkspaceShell() {
   const reconnectTimerRef = useRef<number | null>(null);
   const shouldReconnectRef = useRef(false);
 
+  const selectedFriend = useMemo(
+    () => state.friends.find((friend) => friend.conversationId === state.selectedConversationId) ?? null,
+    [state.friends, state.selectedConversationId],
+  );
+
+  async function refreshFriends(preferredConversationId?: string | null) {
+    const friendData = await listFriends();
+
+    setState((current) => {
+      const availableConversationIds = friendData.friends
+        .map((friend) => friend.conversationId)
+        .filter((conversationId): conversationId is string => Boolean(conversationId));
+
+      const nextConversationId =
+        (preferredConversationId && availableConversationIds.includes(preferredConversationId)
+          ? preferredConversationId
+          : null) ??
+        (current.selectedConversationId && availableConversationIds.includes(current.selectedConversationId)
+          ? current.selectedConversationId
+          : null) ??
+        availableConversationIds[0] ??
+        null;
+
+      return {
+        ...current,
+        friends: friendData.friends,
+        incomingRequests: friendData.incomingRequests,
+        outgoingRequests: friendData.outgoingRequests,
+        selectedConversationId: nextConversationId,
+        messages: nextConversationId === current.selectedConversationId ? current.messages : [],
+      };
+    });
+  }
+
   useEffect(() => {
     let cancelled = false;
 
     async function loadWorkspace() {
       try {
-        const [authResponse, serverList] = await Promise.all([getCurrentUser(), listServers()]);
-        const { user } = authResponse;
+        const [authResponse, friendData] = await Promise.all([getCurrentUser(), listFriends()]);
 
         if (cancelled) {
           return;
         }
 
-        const servers = serverList.servers;
-        const firstServer = servers[0] ?? null;
-        const firstChannel = firstServer?.channels[0] ?? null;
+        const firstConversationId =
+          friendData.friends.find((friend) => friend.conversationId)?.conversationId ?? null;
+        const messages = firstConversationId ? (await listDirectMessages(firstConversationId)).messages : [];
 
-        const messages = firstServer && firstChannel
-          ? (await listMessages(firstServer.id, firstChannel.id)).messages
-          : [];
+        if (cancelled) {
+          return;
+        }
 
-        setUserName(user.displayName);
+        setUserName(authResponse.user.displayName);
         setWsToken(authResponse.wsToken ?? null);
         setState({
-          servers,
-          selectedServerId: firstServer?.id ?? null,
-          selectedChannelId: firstChannel?.id ?? null,
+          friends: friendData.friends,
+          incomingRequests: friendData.incomingRequests,
+          outgoingRequests: friendData.outgoingRequests,
+          selectedConversationId: firstConversationId,
           messages,
+          searchResults: [],
         });
       } catch {
         if (!cancelled) {
@@ -88,19 +126,10 @@ export function WorkspaceShell() {
     };
   }, [router]);
 
-  const selectedServer = useMemo(
-    () => state.servers.find((server) => server.id === state.selectedServerId) ?? null,
-    [state.servers, state.selectedServerId],
-  );
-
-  const selectedChannel = useMemo(
-    () =>
-      selectedServer?.channels.find((channel) => channel.id === state.selectedChannelId) ?? null,
-    [selectedServer, state.selectedChannelId],
-  );
-
   useEffect(() => {
-    if (!selectedServer || !selectedChannel) {
+    const selectedConversationId = state.selectedConversationId;
+
+    if (!selectedConversationId) {
       shouldReconnectRef.current = false;
 
       if (reconnectTimerRef.current) {
@@ -124,8 +153,7 @@ export function WorkspaceShell() {
 
     const wsBaseUrl = getWebSocketBaseUrl();
     const wsUrl = new URL("/ws", wsBaseUrl);
-    wsUrl.searchParams.set("serverId", selectedServer.id);
-    wsUrl.searchParams.set("channelId", selectedChannel.id);
+    wsUrl.searchParams.set("conversationId", selectedConversationId);
     wsUrl.searchParams.set("wsToken", wsToken);
 
     if (socketRef.current) {
@@ -162,21 +190,23 @@ export function WorkspaceShell() {
         }
 
         try {
-          const payload = JSON.parse(event.data) as { type?: string; data?: WorkspaceMessage };
+          const payload = JSON.parse(event.data) as { type?: string; data?: DirectChatMessage };
 
-          if (payload.type === "message.created" && payload.data) {
+          if (payload.type === "direct-message.created" && payload.data) {
+            const message = payload.data;
+
             setState((current) => {
-              if (current.selectedChannelId !== payload.data?.channelId) {
+              if (current.selectedConversationId !== message.conversationId) {
                 return current;
               }
 
-              if (current.messages.some((message) => message.id === payload.data?.id)) {
+              if (current.messages.some((currentMessage) => currentMessage.id === message.id)) {
                 return current;
               }
 
               return {
                 ...current,
-                messages: [...current.messages, payload.data],
+                messages: [...current.messages, message],
               };
             });
           }
@@ -218,161 +248,54 @@ export function WorkspaceShell() {
         socketRef.current = null;
       }
     };
-  }, [selectedServer, selectedChannel, wsToken]);
+  }, [state.selectedConversationId, wsToken]);
 
-  function handleSelectServer(serverId: string) {
-    const server = state.servers.find((item) => item.id === serverId) ?? null;
-    const firstChannel = server?.channels[0] ?? null;
+  useEffect(() => {
+    const selectedConversationId = state.selectedConversationId;
 
-    if (!firstChannel) {
-      setState((current) => ({
-        ...current,
-        selectedServerId: serverId,
-        selectedChannelId: null,
-        messages: [],
-      }));
+    if (!selectedConversationId) {
       return;
     }
 
-    const channelId = firstChannel.id;
+    let cancelled = false;
 
     startTransition(async () => {
       try {
-        const messageList = await listMessages(serverId, channelId);
-        setState((current) => ({
-          ...current,
-          selectedServerId: serverId,
-          selectedChannelId: channelId,
-          messages: messageList.messages,
-        }));
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Failed to load messages.");
-      }
-    });
-  }
+        const messageList = await listDirectMessages(selectedConversationId);
 
-  function handleSelectChannel(channelId: string) {
-    const serverId = state.selectedServerId;
+        if (cancelled) {
+          return;
+        }
 
-    if (!serverId) {
-      return;
-    }
-
-    startTransition(async () => {
-      try {
-        const messageList = await listMessages(serverId, channelId);
-        setState((current) => ({
-          ...current,
-          selectedChannelId: channelId,
-          messages: messageList.messages,
-        }));
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : "Failed to load messages.");
-      }
-    });
-  }
-
-  function handleCreateServer(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-
-    startTransition(async () => {
-      try {
-        const response = await createServer({
-          name: serverForm.name,
-          description: serverForm.description || undefined,
-        });
-
-        const createdServer = response.server;
-        const firstChannel = createdServer.channels[0] ?? null;
-
-        setServerForm({ name: "", description: "" });
-        setState((current) => ({
-          servers: [...current.servers, createdServer],
-          selectedServerId: createdServer.id,
-          selectedChannelId: firstChannel?.id ?? null,
-          messages: [],
-        }));
-      } catch (creationError) {
-        setError(creationError instanceof Error ? creationError.message : "Failed to create server.");
-      }
-    });
-  }
-
-  function handleJoinServer(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-
-    const inviteCode = inviteForm.code.trim();
-
-    if (!inviteCode) {
-      setError("Invite code is required.");
-      return;
-    }
-
-    startTransition(async () => {
-      try {
-        const response = await joinServer(inviteCode);
-        const joinedServer = response.server;
-        const firstChannel = joinedServer.channels[0] ?? null;
-
-        setInviteForm({ code: "" });
         setState((current) => {
-          const existing = current.servers.some((server) => server.id === joinedServer.id);
-          const servers = existing
-            ? current.servers.map((server) => (server.id === joinedServer.id ? joinedServer : server))
-            : [...current.servers, joinedServer];
+          if (current.selectedConversationId !== selectedConversationId) {
+            return current;
+          }
 
           return {
             ...current,
-            servers,
-            selectedServerId: joinedServer.id,
-            selectedChannelId: firstChannel?.id ?? null,
-            messages: [],
+            messages: messageList.messages,
           };
         });
-      } catch (joinError) {
-        setError(joinError instanceof Error ? joinError.message : "Failed to join server.");
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : "Failed to load messages.");
+        }
       }
     });
-  }
 
-  function handleCreateChannel(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    return () => {
+      cancelled = true;
+    };
+  }, [state.selectedConversationId]);
+
+  function handleSelectConversation(conversationId: string) {
     setError(null);
-
-    if (!selectedServer) {
-      setError("Select a server before creating a channel.");
-      return;
-    }
-
-    startTransition(async () => {
-      try {
-        const response = await createChannel(selectedServer.id, {
-          name: channelForm.name,
-          description: channelForm.description || undefined,
-        });
-
-        const createdChannel = response.channel;
-
-        setChannelForm({ name: "", description: "" });
-        setState((current) => ({
-          ...current,
-          servers: current.servers.map((server) =>
-            server.id === selectedServer.id
-              ? {
-                  ...server,
-                  channels: [...server.channels, createdChannel],
-                }
-              : server,
-          ),
-          selectedChannelId: createdChannel.id,
-          messages: [],
-        }));
-      } catch (creationError) {
-        setError(creationError instanceof Error ? creationError.message : "Failed to create channel.");
-      }
-    });
+    setState((current) => ({
+      ...current,
+      selectedConversationId: conversationId,
+      messages: [],
+    }));
   }
 
   function handleLogout() {
@@ -389,12 +312,70 @@ export function WorkspaceShell() {
     });
   }
 
+  function handleSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    const query = searchForm.query.trim();
+
+    if (!query) {
+      setState((current) => ({ ...current, searchResults: [] }));
+      return;
+    }
+
+    startTransition(async () => {
+      try {
+        const results = await searchUsers(query);
+        setState((current) => ({
+          ...current,
+          searchResults: results.users,
+        }));
+      } catch (searchError) {
+        setError(searchError instanceof Error ? searchError.message : "Failed to search users.");
+      }
+    });
+  }
+
+  function handleSendFriendRequest(userId: string) {
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await sendFriendRequest(userId);
+        await refreshFriends(response.conversationId ?? undefined);
+
+        if (searchForm.query.trim()) {
+          const results = await searchUsers(searchForm.query.trim());
+          setState((current) => ({
+            ...current,
+            searchResults: results.users,
+          }));
+        }
+      } catch (requestError) {
+        setError(requestError instanceof Error ? requestError.message : "Failed to send friend request.");
+      }
+    });
+  }
+
+  function handleAcceptFriendRequest(requestId: string) {
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await acceptFriendRequest(requestId);
+        await refreshFriends(response.conversationId ?? undefined);
+      } catch (acceptError) {
+        setError(acceptError instanceof Error ? acceptError.message : "Failed to accept friend request.");
+      }
+    });
+  }
+
   function handleSendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
 
-    if (!selectedServer || !selectedChannel) {
-      setError("Select a channel before sending a message.");
+    if (!state.selectedConversationId) {
+      setError("Select a conversation before sending a message.");
       return;
     }
 
@@ -406,10 +387,10 @@ export function WorkspaceShell() {
 
     startTransition(async () => {
       try {
-        const response = await createMessage(selectedServer.id, selectedChannel.id, { body });
+        const response = await createDirectMessage(state.selectedConversationId!, { body });
         setMessageForm({ body: "" });
         setState((current) => {
-          if (current.selectedChannelId !== response.message.channelId) {
+          if (current.selectedConversationId !== response.message.conversationId) {
             return current;
           }
 
@@ -447,151 +428,135 @@ export function WorkspaceShell() {
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-7xl gap-px border-x border-white/12 bg-white/12 lg:min-h-[calc(100vh-73px)] lg:grid-cols-[220px_240px_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-7xl gap-px border-x border-white/12 bg-white/12 lg:min-h-[calc(100vh-73px)] lg:grid-cols-[320px_280px_minmax(0,1fr)]">
         <aside className="bg-black p-4 sm:p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Servers</h2>
-          </div>
-          <div className="mt-4 space-y-1">
-            {state.servers.length === 0 ? (
-              <p className="text-sm text-white/45">No servers yet.</p>
-            ) : (
-              state.servers.map((server) => (
-                <button
-                  key={server.id}
-                  type="button"
-                  onClick={() => handleSelectServer(server.id)}
-                  className={`w-full border px-3 py-2 text-left text-sm transition ${
-                    server.id === state.selectedServerId
-                      ? "border-white bg-white text-black"
-                      : "border-transparent text-white/72 hover:border-white/15 hover:bg-white/6 hover:text-white"
-                  }`}
-                >
-                  {server.name}
-                </button>
-              ))
-            )}
-          </div>
-
-          <form onSubmit={handleCreateServer} className="mt-6 space-y-2">
-            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Create server</h3>
+          <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Find people</h2>
+          <form onSubmit={handleSearch} className="mt-4 space-y-2">
             <input
               className="w-full border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none transition focus:border-white"
-              value={serverForm.name}
-              onChange={(event) => setServerForm((current) => ({ ...current, name: event.target.value }))}
-              placeholder="Server name"
-              required
-            />
-            <input
-              className="w-full border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none transition focus:border-white"
-              value={serverForm.description}
-              onChange={(event) =>
-                setServerForm((current) => ({ ...current, description: event.target.value }))
-              }
-              placeholder="Description (optional)"
+              value={searchForm.query}
+              onChange={(event) => setSearchForm({ query: event.target.value })}
+              placeholder="Search by username"
             />
             <button
               type="submit"
               disabled={isPending}
               className="w-full border border-white bg-white px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isPending ? "Working..." : "Add server"}
+              {isPending ? "Searching..." : "Search users"}
             </button>
           </form>
 
-          <form onSubmit={handleJoinServer} className="mt-6 space-y-2">
-            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Join with invite</h3>
-            <input
-              className="w-full border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none transition focus:border-white"
-              value={inviteForm.code}
-              onChange={(event) => setInviteForm({ code: event.target.value })}
-              placeholder="Paste invite code"
-              required
-            />
-            <button
-              type="submit"
-              disabled={isPending}
-              className="w-full border border-white/15 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition hover:border-white hover:bg-white/6 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isPending ? "Joining..." : "Join server"}
-            </button>
-          </form>
+          <div className="mt-5 space-y-2">
+            {state.searchResults.length === 0 ? (
+              <p className="text-sm text-white/45">Search for usernames to send a friend request.</p>
+            ) : (
+              state.searchResults.map((user) => (
+                <div key={user.id} className="border border-white/12 p-3">
+                  <p className="text-sm font-medium text-white">{user.displayName}</p>
+                  <p className="mt-1 text-xs text-white/55">@{user.username}</p>
+                  {user.relationship === "none" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSendFriendRequest(user.id)}
+                      className="mt-3 border border-white/15 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition hover:border-white hover:bg-white/6"
+                    >
+                      Send request
+                    </button>
+                  ) : (
+                    <p className="mt-3 text-xs uppercase tracking-[0.16em] text-white/45">
+                      {user.relationship === "friends"
+                        ? "Already friends"
+                        : user.relationship === "incoming_pending"
+                          ? "Sent you a request"
+                          : "Request pending"}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="mt-8">
+            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Incoming requests</h3>
+            <div className="mt-3 space-y-2">
+              {state.incomingRequests.length === 0 ? (
+                <p className="text-sm text-white/45">No incoming requests.</p>
+              ) : (
+                state.incomingRequests.map((request) => (
+                  <div key={request.id} className="border border-white/12 p-3">
+                    <p className="text-sm font-medium text-white">{request.user.displayName}</p>
+                    <p className="mt-1 text-xs text-white/55">@{request.user.username}</p>
+                    <button
+                      type="button"
+                      onClick={() => handleAcceptFriendRequest(request.id)}
+                      className="mt-3 border border-white bg-white px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white"
+                    >
+                      Accept
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </aside>
 
         <aside className="bg-black p-4 sm:p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Channels</h2>
-            <span className="text-xs text-white/45">
-              {selectedServer ? selectedServer.name : "No server"}
-            </span>
-          </div>
+          <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Friends</h2>
           <div className="mt-4 space-y-1">
-            {selectedServer?.channels.length ? (
-              selectedServer.channels.map((channel) => (
+            {state.friends.length === 0 ? (
+              <p className="text-sm text-white/45">Add a friend to start chatting.</p>
+            ) : (
+              state.friends.map((friend) => (
                 <button
-                  key={channel.id}
+                  key={friend.id}
                   type="button"
-                  onClick={() => handleSelectChannel(channel.id)}
-                  className={`w-full border px-3 py-2 text-left text-sm transition ${
-                    channel.id === state.selectedChannelId
+                  disabled={!friend.conversationId}
+                  onClick={() => friend.conversationId && handleSelectConversation(friend.conversationId)}
+                  className={`w-full border px-3 py-3 text-left text-sm transition ${
+                    friend.conversationId === state.selectedConversationId
                       ? "border-white bg-white text-black"
                       : "border-transparent text-white/72 hover:border-white/15 hover:bg-white/6 hover:text-white"
-                  }`}
+                  } ${!friend.conversationId ? "cursor-not-allowed opacity-50" : ""}`}
                 >
-                  # {channel.name}
+                  <p className="font-medium">{friend.displayName}</p>
+                  <p className="mt-1 text-xs opacity-75">@{friend.username}</p>
                 </button>
               ))
-            ) : (
-              <p className="text-sm text-white/45">No channels yet.</p>
             )}
           </div>
 
-          <form onSubmit={handleCreateChannel} className="mt-6 space-y-2">
-            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Create channel</h3>
-            <input
-              className="w-full border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none transition focus:border-white"
-              value={channelForm.name}
-              onChange={(event) => setChannelForm((current) => ({ ...current, name: event.target.value }))}
-              placeholder="Channel name"
-              required
-            />
-            <input
-              className="w-full border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none transition focus:border-white"
-              value={channelForm.description}
-              onChange={(event) =>
-                setChannelForm((current) => ({ ...current, description: event.target.value }))
-              }
-              placeholder="Description (optional)"
-            />
-            <button
-              type="submit"
-              disabled={isPending || !selectedServer}
-              className="w-full border border-white bg-white px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isPending ? "Working..." : "Add channel"}
-            </button>
-          </form>
+          <div className="mt-8">
+            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Outgoing requests</h3>
+            <div className="mt-3 space-y-2">
+              {state.outgoingRequests.length === 0 ? (
+                <p className="text-sm text-white/45">No pending outgoing requests.</p>
+              ) : (
+                state.outgoingRequests.map((request) => (
+                  <div key={request.id} className="border border-white/12 p-3">
+                    <p className="text-sm font-medium text-white">{request.user.displayName}</p>
+                    <p className="mt-1 text-xs text-white/55">@{request.user.username}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </aside>
 
         <section className="flex min-h-[60vh] flex-col bg-black p-5 sm:p-6">
           <div className="border-b border-white/12 pb-4">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Channel</p>
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Direct chat</p>
             <h2 className="mt-3 text-3xl font-medium tracking-[-0.04em] text-white">
-              {selectedChannel ? `# ${selectedChannel.name}` : "Select a channel"}
+              {selectedFriend ? selectedFriend.displayName : "Select a friend"}
             </h2>
             <p className="mt-2 text-sm leading-6 text-white/62">
-              {selectedChannel?.description || "This is where messages will live next."}
+              {selectedFriend ? `Chatting with @${selectedFriend.username}` : "Accept or send a friend request to start chatting."}
             </p>
-            {selectedServer ? (
-              <div className="mt-4 border border-white/12 px-3 py-2 text-xs text-white/72">
-                Invite code: <span className="font-medium text-white">{selectedServer.inviteCode}</span>
-              </div>
-            ) : null}
           </div>
 
           <div className="mt-6 flex-1 overflow-y-auto border border-white/12 p-5">
             {state.messages.length === 0 ? (
-              <p className="text-sm text-white/45">No messages yet. Start the conversation below.</p>
+              <p className="text-sm text-white/45">No messages yet.</p>
             ) : (
               <div className="space-y-5">
                 {state.messages.map((message) => (
@@ -620,19 +585,17 @@ export function WorkspaceShell() {
           </div>
 
           <form onSubmit={handleSendMessage} className="mt-4 flex flex-col gap-3">
-            <label className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">
-              Message
-            </label>
+            <label className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Message</label>
             <textarea
               className="min-h-[112px] w-full resize-none border border-white/15 bg-black px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
               value={messageForm.body}
               onChange={(event) => setMessageForm({ body: event.target.value })}
-              placeholder={selectedChannel ? `Message #${selectedChannel.name}` : "Select a channel first"}
-              disabled={!selectedChannel || isPending}
+              placeholder={selectedFriend ? `Message @${selectedFriend.username}` : "Select a friend first"}
+              disabled={!state.selectedConversationId || isPending}
             />
             <button
               type="submit"
-              disabled={!selectedChannel || isPending}
+              disabled={!state.selectedConversationId || isPending}
               className="self-end border border-white bg-white px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isPending ? "Sending..." : "Send"}
