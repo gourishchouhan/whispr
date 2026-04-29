@@ -1,4 +1,4 @@
-# Whispr
+# Whisprhttps://github.com/gourishchouhan/whispr/blob/main/README.md
 
 Bun monorepo for the Whispr app.
 
@@ -23,7 +23,3 @@ bun run dev:api
 bun run build
 bun run typecheck
 ```
-
-## Notes
-
-The repo is set up for web-first development right now, while keeping the database layer separated so a future mobile client can share the same data package.
