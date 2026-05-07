@@ -1,4 +1,4 @@
-# Whisprhttps://github.com/gourishchouhan/whispr/blob/main/README.md
+# Whispr
 
 Bun monorepo for the Whispr app.
 
