@@ -126,3 +126,6 @@ bun run typecheck
 - `apps/api` is the current backend priority.
 - `packages/db` will use Drizzle as the ORM layer.
 - The repo is structured to scale into web + backend + mobile without redoing the base layout.
+
+
+# It's not updated

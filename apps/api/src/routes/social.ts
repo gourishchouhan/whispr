@@ -4,7 +4,7 @@ import {
   friendships,
   users,
 } from "@whispr/db";
-import { and, asc, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, lt, ne, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { db } from "../lib/db";
 import { broadcastToChannel } from "../lib/realtime";
@@ -299,6 +299,14 @@ socialRoutes.post("/friends/requests/:requestId/accept", async (c) => {
 socialRoutes.get("/direct-chats/:conversationId/messages", async (c) => {
   const authUser = c.get("authUser");
   const conversationId = c.req.param("conversationId");
+  const before = c.req.query("before")?.trim();
+  const parsedLimit = Number(c.req.query("limit") ?? 50);
+  const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 50;
+  const beforeDate = before ? new Date(before) : null;
+
+  if (before && (!beforeDate || Number.isNaN(beforeDate.getTime()))) {
+    return c.json({ error: "Invalid before cursor." }, 400);
+  }
 
   const conversation = await db.query.directConversations.findFirst({
     where: and(
@@ -326,11 +334,20 @@ socialRoutes.get("/direct-chats/:conversationId/messages", async (c) => {
     })
     .from(directMessages)
     .innerJoin(users, eq(directMessages.authorId, users.id))
-    .where(eq(directMessages.conversationId, conversationId))
+    .where(
+      beforeDate
+        ? and(eq(directMessages.conversationId, conversationId), lt(directMessages.createdAt, beforeDate))
+        : eq(directMessages.conversationId, conversationId),
+    )
     .orderBy(desc(directMessages.createdAt))
-    .limit(100);
+    .limit(limit + 1);
 
-  return c.json({ messages: messageRows.reverse() });
+  const hasMore = messageRows.length > limit;
+  const pageRows = hasMore ? messageRows.slice(0, limit) : messageRows;
+  const messagesPage = pageRows.reverse();
+  const nextCursor = hasMore ? messagesPage[0]?.createdAt.toISOString() ?? null : null;
+
+  return c.json({ messages: messagesPage, nextCursor });
 });
 
 socialRoutes.post("/direct-chats/:conversationId/messages", async (c) => {

@@ -139,6 +139,15 @@ Goal: make text chat usable.
 - support optimistic UI where it helps
 - prepare for edits and deletes
 
+Direct chat foundation checklist:
+
+- cursor-based message pagination for direct chats
+- conversation list metadata with last message preview and timestamp
+- delivery states: sending, sent, failed
+- edit and soft-delete message lifecycle
+- unread message tracking per conversation
+- read receipts after unread tracking is stable
+
 At this phase the app should already feel like an early Whispr product.
 
 ### Phase 6: Real-Time Messaging
@@ -160,6 +169,49 @@ Goal: make the system more production-ready.
 - caching strategy with Redis where useful
 - permission edge cases
 - performance cleanup
+
+### Phase 7.5: Message Privacy and E2EE Planning
+
+Goal: make message privacy an explicit product and architecture decision before production hardening goes too far.
+
+Current message storage:
+
+- message bodies are stored as plain text strings in PostgreSQL
+- backend access checks ensure users can only fetch conversations they belong to
+- anyone with direct database access can still read message bodies
+- this is acceptable for the early foundation, but it is not private from the server/database owner
+
+Near-term production security baseline:
+
+- require HTTPS everywhere
+- use secure cookies in production
+- keep strict CORS and `FRONTEND_ORIGIN` settings
+- limit production database access
+- use managed Postgres with encrypted disks/backups
+- protect logs from accidentally storing message bodies
+
+Future app-level encryption option:
+
+- encrypt message bodies in the API before saving them
+- decrypt message bodies in the API before returning them
+- database stores ciphertext instead of readable text
+- server still owns the key, so the server can still read messages
+- this protects against casual database leaks, but not a compromised API server
+
+Future end-to-end encryption option:
+
+- encrypt messages in the client before sending them to the API
+- store only ciphertext on the server
+- API handles routing, storage, auth, and websocket delivery without reading message contents
+- users/devices manage encryption keys
+- plan carefully for multiple devices, password resets, account recovery, message history, and lost keys
+
+Decision for now:
+
+- do not implement E2EE yet
+- first stabilize direct messaging, auth, deployment, and websocket reliability
+- revisit E2EE once direct chat is a stable product milestone
+- treat E2EE as a dedicated design phase, not a small patch
 
 ### Phase 8: Voice and Video
 
