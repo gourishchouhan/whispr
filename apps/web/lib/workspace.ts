@@ -43,6 +43,7 @@ type UserSearchResponse = {
 
 type MessageListResponse = {
   messages: DirectChatMessage[];
+  nextCursor: string | null;
 };
 
 type MessageResponse = {
@@ -108,8 +109,18 @@ export async function acceptFriendRequest(requestId: string) {
   return readResponse<AcceptFriendRequestResponse>(response);
 }
 
-export async function listDirectMessages(conversationId: string) {
-  const response = await fetch(getApiUrl(`/direct-chats/${conversationId}/messages`), {
+export async function listDirectMessages(conversationId: string, options?: { before?: string | null; limit?: number }) {
+  const url = new URL(getApiUrl(`/direct-chats/${conversationId}/messages`));
+
+  if (options?.before) {
+    url.searchParams.set("before", options.before);
+  }
+
+  if (options?.limit) {
+    url.searchParams.set("limit", String(options.limit));
+  }
+
+  const response = await fetch(url.toString(), {
     credentials: "include",
     cache: "no-store",
   });

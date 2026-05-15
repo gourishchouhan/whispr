@@ -23,6 +23,7 @@ type WorkspaceState = {
   outgoingRequests: FriendRequest[];
   selectedConversationId: string | null;
   messages: DirectChatMessage[];
+  nextMessageCursor: string | null;
   searchResults: UserSearchResult[];
 };
 
@@ -32,6 +33,7 @@ const initialState: WorkspaceState = {
   outgoingRequests: [],
   selectedConversationId: null,
   messages: [],
+  nextMessageCursor: null,
   searchResults: [],
 };
 
@@ -42,6 +44,7 @@ export function WorkspaceShell() {
   const [messageForm, setMessageForm] = useState({ body: "" });
   const [searchForm, setSearchForm] = useState({ query: "" });
   const [error, setError] = useState<string | null>(null);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [socketState, setSocketState] = useState<"idle" | "connected" | "disconnected">("idle");
   const [wsToken, setWsToken] = useState<string | null>(null);
@@ -79,6 +82,7 @@ export function WorkspaceShell() {
         outgoingRequests: friendData.outgoingRequests,
         selectedConversationId: nextConversationId,
         messages: nextConversationId === current.selectedConversationId ? current.messages : [],
+        nextMessageCursor: nextConversationId === current.selectedConversationId ? current.nextMessageCursor : null,
       };
     });
   }
@@ -96,7 +100,7 @@ export function WorkspaceShell() {
 
         const firstConversationId =
           friendData.friends.find((friend) => friend.conversationId)?.conversationId ?? null;
-        const messages = firstConversationId ? (await listDirectMessages(firstConversationId)).messages : [];
+        const messageList = firstConversationId ? await listDirectMessages(firstConversationId) : null;
 
         if (cancelled) {
           return;
@@ -109,7 +113,8 @@ export function WorkspaceShell() {
           incomingRequests: friendData.incomingRequests,
           outgoingRequests: friendData.outgoingRequests,
           selectedConversationId: firstConversationId,
-          messages,
+          messages: messageList?.messages ?? [],
+          nextMessageCursor: messageList?.nextCursor ?? null,
           searchResults: [],
         });
       } catch {
@@ -205,9 +210,9 @@ export function WorkspaceShell() {
               }
 
               return {
-                ...current,
-                messages: [...current.messages, message],
-              };
+            ...current,
+            messages: [...current.messages, message],
+          };
             });
           }
         } catch {
@@ -275,6 +280,7 @@ export function WorkspaceShell() {
           return {
             ...current,
             messages: messageList.messages,
+            nextMessageCursor: messageList.nextCursor,
           };
         });
       } catch (loadError) {
@@ -295,7 +301,42 @@ export function WorkspaceShell() {
       ...current,
       selectedConversationId: conversationId,
       messages: [],
+      nextMessageCursor: null,
     }));
+  }
+
+  async function handleLoadOlderMessages() {
+    const conversationId = state.selectedConversationId;
+    const before = state.nextMessageCursor;
+
+    if (!conversationId || !before || isLoadingOlderMessages) {
+      return;
+    }
+
+    setError(null);
+    setIsLoadingOlderMessages(true);
+
+    try {
+      const messageList = await listDirectMessages(conversationId, { before });
+      setState((current) => {
+        if (current.selectedConversationId !== conversationId) {
+          return current;
+        }
+
+        const existingMessageIds = new Set(current.messages.map((message) => message.id));
+        const olderMessages = messageList.messages.filter((message) => !existingMessageIds.has(message.id));
+
+        return {
+          ...current,
+          messages: [...olderMessages, ...current.messages],
+          nextMessageCursor: messageList.nextCursor,
+        };
+      });
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Failed to load older messages.");
+    } finally {
+      setIsLoadingOlderMessages(false);
+    }
   }
 
   function handleLogout() {
@@ -559,6 +600,16 @@ export function WorkspaceShell() {
               <p className="text-sm text-white/45">No messages yet.</p>
             ) : (
               <div className="space-y-5">
+                {state.nextMessageCursor ? (
+                  <button
+                    type="button"
+                    onClick={handleLoadOlderMessages}
+                    disabled={isLoadingOlderMessages}
+                    className="w-full border border-white/12 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white/55 transition hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isLoadingOlderMessages ? "Loading older messages..." : "Load older messages"}
+                  </button>
+                ) : null}
                 {state.messages.map((message) => (
                   <div key={message.id} className="border-b border-white/10 pb-4 last:border-b-0 last:pb-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-white/45">
