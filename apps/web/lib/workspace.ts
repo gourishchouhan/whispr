@@ -31,6 +31,26 @@ export type UserSearchResult = {
   relationship: "none" | "incoming_pending" | "outgoing_pending" | "friends";
 };
 
+export type WorkspaceChannel = {
+  id: string;
+  name: string;
+  description: string | null;
+  type: "text" | "voice" | "video";
+  createdAt: string;
+};
+
+export type WorkspaceServer = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  inviteCode: string;
+  ownerId: string;
+  membershipRole: string;
+  createdAt: string;
+  channels: WorkspaceChannel[];
+};
+
 type FriendOverviewResponse = {
   friends: FriendProfile[];
   incomingRequests: FriendRequest[];
@@ -53,6 +73,10 @@ type MessageResponse = {
 type AcceptFriendRequestResponse = {
   ok: true;
   conversationId: string | null;
+};
+
+type ServerListResponse = {
+  servers: WorkspaceServer[];
 };
 
 async function readResponse<T>(response: Response): Promise<T> {
@@ -139,4 +163,13 @@ export async function createDirectMessage(conversationId: string, payload: { bod
   });
 
   return readResponse<MessageResponse>(response);
+}
+
+export async function listServers() {
+  const response = await fetch(getApiUrl("/servers"), {
+    credentials: "include",
+    cache: "no-store",
+  });
+
+  return readResponse<ServerListResponse>(response);
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { getCurrentUser, logout } from "../lib/auth";
+import { getCurrentUser, logout, type AuthUser } from "../lib/auth";
 import {
   acceptFriendRequest,
   createDirectMessage,
+  listServers,
   listDirectMessages,
   listFriends,
   searchUsers,
@@ -13,6 +14,7 @@ import {
   type FriendProfile,
   type FriendRequest,
   type UserSearchResult,
+  type WorkspaceServer,
 } from "../lib/workspace";
 import { useRouter } from "next/navigation";
 import { getWebSocketBaseUrl } from "../lib/api";
@@ -22,9 +24,11 @@ type WorkspaceState = {
   incomingRequests: FriendRequest[];
   outgoingRequests: FriendRequest[];
   selectedConversationId: string | null;
+  selectedServerId: string | null;
   messages: DirectChatMessage[];
   nextMessageCursor: string | null;
   searchResults: UserSearchResult[];
+  servers: WorkspaceServer[];
 };
 
 const initialState: WorkspaceState = {
@@ -32,15 +36,21 @@ const initialState: WorkspaceState = {
   incomingRequests: [],
   outgoingRequests: [],
   selectedConversationId: null,
+  selectedServerId: null,
   messages: [],
   nextMessageCursor: null,
   searchResults: [],
+  servers: [],
 };
+
+type WorkspaceView = "direct" | "servers";
 
 export function WorkspaceShell() {
   const router = useRouter();
   const [state, setState] = useState<WorkspaceState>(initialState);
-  const [userName, setUserName] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [activeView, setActiveView] = useState<WorkspaceView>("direct");
+  const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(true);
   const [messageForm, setMessageForm] = useState({ body: "" });
   const [searchForm, setSearchForm] = useState({ query: "" });
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +65,11 @@ export function WorkspaceShell() {
   const selectedFriend = useMemo(
     () => state.friends.find((friend) => friend.conversationId === state.selectedConversationId) ?? null,
     [state.friends, state.selectedConversationId],
+  );
+
+  const selectedServer = useMemo(
+    () => state.servers.find((server) => server.id === state.selectedServerId) ?? null,
+    [state.servers, state.selectedServerId],
   );
 
   async function refreshFriends(preferredConversationId?: string | null) {
@@ -92,7 +107,7 @@ export function WorkspaceShell() {
 
     async function loadWorkspace() {
       try {
-        const [authResponse, friendData] = await Promise.all([getCurrentUser(), listFriends()]);
+        const [authResponse, friendData, serverData] = await Promise.all([getCurrentUser(), listFriends(), listServers()]);
 
         if (cancelled) {
           return;
@@ -106,20 +121,28 @@ export function WorkspaceShell() {
           return;
         }
 
-        setUserName(authResponse.user.displayName);
+        const firstServerId = serverData.servers[0]?.id ?? null;
+
+        setCurrentUser(authResponse.user);
         setWsToken(authResponse.wsToken ?? null);
         setState({
           friends: friendData.friends,
           incomingRequests: friendData.incomingRequests,
           outgoingRequests: friendData.outgoingRequests,
           selectedConversationId: firstConversationId,
+          selectedServerId: firstServerId,
           messages: messageList?.messages ?? [],
           nextMessageCursor: messageList?.nextCursor ?? null,
           searchResults: [],
+          servers: serverData.servers,
         });
       } catch {
         if (!cancelled) {
           router.replace("/login");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingWorkspace(false);
         }
       }
     }
@@ -297,11 +320,21 @@ export function WorkspaceShell() {
 
   function handleSelectConversation(conversationId: string) {
     setError(null);
+    setActiveView("direct");
     setState((current) => ({
       ...current,
       selectedConversationId: conversationId,
       messages: [],
       nextMessageCursor: null,
+    }));
+  }
+
+  function handleSelectServer(serverId: string) {
+    setError(null);
+    setActiveView("servers");
+    setState((current) => ({
+      ...current,
+      selectedServerId: serverId,
     }));
   }
 
@@ -453,23 +486,49 @@ export function WorkspaceShell() {
   return (
     <div className="min-h-screen bg-black text-white">
       <header className="border-b border-white/12 px-5 py-4 sm:px-8">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
-          <div>
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Whispr</p>
-            <p className="mt-1 text-sm text-white/62">Signed in as {userName ?? "..."}</p>
+            <p className="mt-1 truncate text-sm text-white/62">
+              {currentUser ? `Signed in as ${currentUser.displayName} (@${currentUser.username})` : "Loading your workspace..."}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={isPending}
-            className="border border-white/15 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition hover:border-white hover:bg-white/6 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isPending ? "Signing out..." : "Log out"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {currentUser ? (
+              <div className="border border-white/12 px-3 py-2 text-xs text-white/62">
+                <span className="text-white">{currentUser.email}</span>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isPending}
+              className="border border-white/15 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition hover:border-white hover:bg-white/6 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isPending ? "Signing out..." : "Log out"}
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-7xl gap-px border-x border-white/12 bg-white/12 lg:min-h-[calc(100vh-73px)] lg:grid-cols-[320px_280px_minmax(0,1fr)]">
+      {isLoadingWorkspace ? (
+        <main className="mx-auto grid w-full max-w-7xl gap-4 p-5 sm:p-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="min-h-72 border border-white/12 bg-white/[0.03] p-5">
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/45">Loading</p>
+            <div className="mt-6 space-y-3">
+              <div className="h-10 animate-pulse bg-white/10" />
+              <div className="h-10 animate-pulse bg-white/10" />
+              <div className="h-10 animate-pulse bg-white/10" />
+            </div>
+          </div>
+          <div className="min-h-72 border border-white/12 bg-white/[0.03] p-5">
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/45">Preparing chat</p>
+            <div className="mt-8 h-32 animate-pulse bg-white/10" />
+          </div>
+        </main>
+      ) : null}
+
+      {!isLoadingWorkspace ? <div className="mx-auto grid w-full max-w-7xl gap-px border-x border-white/12 bg-white/12 lg:min-h-[calc(100vh-73px)] lg:grid-cols-[320px_280px_minmax(0,1fr)]">
         <aside className="bg-black p-4 sm:p-5">
           <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Find people</h2>
           <form onSubmit={handleSearch} className="mt-4 space-y-2">
@@ -543,10 +602,39 @@ export function WorkspaceShell() {
         </aside>
 
         <aside className="bg-black p-4 sm:p-5">
-          <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Friends</h2>
+          <h2 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Workspace</h2>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveView("direct")}
+              className={`border px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] transition ${
+                activeView === "direct"
+                  ? "border-white bg-white text-black"
+                  : "border-white/15 text-white/62 hover:border-white hover:text-white"
+              }`}
+            >
+              Direct
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("servers")}
+              className={`border px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] transition ${
+                activeView === "servers"
+                  ? "border-white bg-white text-black"
+                  : "border-white/15 text-white/62 hover:border-white hover:text-white"
+              }`}
+            >
+              Servers
+            </button>
+          </div>
+
+          <h3 className="mt-6 text-xs font-medium uppercase tracking-[0.2em] text-white/55">Friends</h3>
           <div className="mt-4 space-y-1">
             {state.friends.length === 0 ? (
-              <p className="text-sm text-white/45">Add a friend to start chatting.</p>
+              <div className="border border-white/12 p-3">
+                <p className="text-sm font-medium text-white">No friends yet</p>
+                <p className="mt-1 text-sm leading-6 text-white/45">Search for a username and send a request to start a direct chat.</p>
+              </div>
             ) : (
               state.friends.map((friend) => (
                 <button
@@ -568,6 +656,34 @@ export function WorkspaceShell() {
           </div>
 
           <div className="mt-8">
+            <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Servers</h3>
+            <div className="mt-3 space-y-1">
+              {state.servers.length === 0 ? (
+                <div className="border border-white/12 p-3">
+                  <p className="text-sm font-medium text-white">No servers yet</p>
+                  <p className="mt-1 text-sm leading-6 text-white/45">Server creation and channel chat are planned next; this area is ready for that flow.</p>
+                </div>
+              ) : (
+                state.servers.map((server) => (
+                  <button
+                    key={server.id}
+                    type="button"
+                    onClick={() => handleSelectServer(server.id)}
+                    className={`w-full border px-3 py-3 text-left text-sm transition ${
+                      server.id === state.selectedServerId && activeView === "servers"
+                        ? "border-white bg-white text-black"
+                        : "border-transparent text-white/72 hover:border-white/15 hover:bg-white/6 hover:text-white"
+                    }`}
+                  >
+                    <p className="font-medium">{server.name}</p>
+                    <p className="mt-1 text-xs opacity-75">{server.channels.length} channels</p>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="mt-8">
             <h3 className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Outgoing requests</h3>
             <div className="mt-3 space-y-2">
               {state.outgoingRequests.length === 0 ? (
@@ -585,77 +701,131 @@ export function WorkspaceShell() {
         </aside>
 
         <section className="flex min-h-[60vh] flex-col bg-black p-5 sm:p-6">
-          <div className="border-b border-white/12 pb-4">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Direct chat</p>
-            <h2 className="mt-3 text-3xl font-medium tracking-[-0.04em] text-white">
-              {selectedFriend ? selectedFriend.displayName : "Select a friend"}
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-white/62">
-              {selectedFriend ? `Chatting with @${selectedFriend.username}` : "Accept or send a friend request to start chatting."}
-            </p>
-          </div>
-
-          <div className="mt-6 flex-1 overflow-y-auto border border-white/12 p-5">
-            {state.messages.length === 0 ? (
-              <p className="text-sm text-white/45">No messages yet.</p>
-            ) : (
-              <div className="space-y-5">
-                {state.nextMessageCursor ? (
-                  <button
-                    type="button"
-                    onClick={handleLoadOlderMessages}
-                    disabled={isLoadingOlderMessages}
-                    className="w-full border border-white/12 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white/55 transition hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isLoadingOlderMessages ? "Loading older messages..." : "Load older messages"}
-                  </button>
-                ) : null}
-                {state.messages.map((message) => (
-                  <div key={message.id} className="border-b border-white/10 pb-4 last:border-b-0 last:pb-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-white/45">
-                      <span className="font-medium text-white">{message.authorDisplayName}</span>
-                      <span>@{message.authorUsername}</span>
-                      <span>{new Date(message.createdAt).toLocaleString()}</span>
-                    </div>
-                    <p className="mt-2 text-sm leading-7 text-white/84">{message.body}</p>
-                  </div>
-                ))}
+          {activeView === "servers" ? (
+            <>
+              <div className="border-b border-white/12 pb-4">
+                <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Servers</p>
+                <h2 className="mt-3 text-3xl font-medium tracking-[-0.04em] text-white">
+                  {selectedServer ? selectedServer.name : "No server selected"}
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-white/62">
+                  {selectedServer?.description ?? "Server navigation is ready. Full server creation, channel messaging, and invite flows are planned in the server phase."}
+                </p>
               </div>
-            )}
-          </div>
 
-          <div className="mt-4 flex items-center gap-2 text-xs text-white/45">
-            <span
-              className={`inline-flex h-2 w-2 rounded-full ${
-                socketState === "connected" ? "bg-white" : "bg-white/35"
-              }`}
-            />
-            <span>
-              {socketState === "connected" ? "Live updates connected" : "Reconnecting to live updates"}
-            </span>
-          </div>
+              <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+                <div className="min-h-80 border border-white/12 p-5">
+                  {selectedServer ? (
+                    <>
+                      <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/45">Channels</p>
+                      {selectedServer.channels.length === 0 ? (
+                        <p className="mt-5 text-sm leading-6 text-white/45">This server does not have any channels yet.</p>
+                      ) : (
+                        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                          {selectedServer.channels.map((channel) => (
+                            <div key={channel.id} className="border border-white/12 p-3">
+                              <p className="text-sm font-medium text-white">#{channel.name}</p>
+                              <p className="mt-1 text-xs uppercase tracking-[0.16em] text-white/35">{channel.type}</p>
+                              {channel.description ? <p className="mt-3 text-sm leading-6 text-white/45">{channel.description}</p> : null}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div>
+                      <p className="text-lg font-medium text-white">No servers yet</p>
+                      <p className="mt-2 text-sm leading-6 text-white/45">Once server creation is implemented, your servers and channels will appear here.</p>
+                    </div>
+                  )}
+                </div>
 
-          <form onSubmit={handleSendMessage} className="mt-4 flex flex-col gap-3">
-            <label className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Message</label>
-            <textarea
-              className="min-h-[112px] w-full resize-none border border-white/15 bg-black px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
-              value={messageForm.body}
-              onChange={(event) => setMessageForm({ body: event.target.value })}
-              placeholder={selectedFriend ? `Message @${selectedFriend.username}` : "Select a friend first"}
-              disabled={!state.selectedConversationId || isPending}
-            />
-            <button
-              type="submit"
-              disabled={!state.selectedConversationId || isPending}
-              className="self-end border border-white bg-white px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isPending ? "Sending..." : "Send"}
-            </button>
-          </form>
+                <div className="border border-white/12 p-5">
+                  <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/45">Profile</p>
+                  <p className="mt-4 text-lg font-medium text-white">{currentUser?.displayName ?? "User"}</p>
+                  <p className="mt-1 text-sm text-white/55">@{currentUser?.username ?? "..."}</p>
+                  <p className="mt-4 text-sm leading-6 text-white/45">Use this area to confirm your account identity while the profile/settings phase is still pending.</p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="border-b border-white/12 pb-4">
+                <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Direct chat</p>
+                <h2 className="mt-3 text-3xl font-medium tracking-[-0.04em] text-white">
+                  {selectedFriend ? selectedFriend.displayName : "Select a friend"}
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-white/62">
+                  {selectedFriend ? `Chatting with @${selectedFriend.username}` : "Accept or send a friend request to start chatting."}
+                </p>
+              </div>
 
-          {error ? <p className="mt-4 text-sm text-white">{error}</p> : null}
+              <div className="mt-6 flex-1 overflow-y-auto border border-white/12 p-5">
+                {state.messages.length === 0 ? (
+                  <div>
+                    <p className="text-sm font-medium text-white">No messages yet</p>
+                    <p className="mt-1 text-sm leading-6 text-white/45">
+                      {selectedFriend ? "Send the first message in this conversation." : "Choose a friend from the sidebar to open a conversation."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    {state.nextMessageCursor ? (
+                      <button
+                        type="button"
+                        onClick={handleLoadOlderMessages}
+                        disabled={isLoadingOlderMessages}
+                        className="w-full border border-white/12 px-3 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white/55 transition hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {isLoadingOlderMessages ? "Loading older messages..." : "Load older messages"}
+                      </button>
+                    ) : null}
+                    {state.messages.map((message) => (
+                      <div key={message.id} className="border-b border-white/10 pb-4 last:border-b-0 last:pb-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-white/45">
+                          <span className="font-medium text-white">{message.authorDisplayName}</span>
+                          <span>@{message.authorUsername}</span>
+                          <span>{new Date(message.createdAt).toLocaleString()}</span>
+                        </div>
+                        <p className="mt-2 text-sm leading-7 text-white/84">{message.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex items-center gap-2 text-xs text-white/45">
+                <span
+                  className={`inline-flex h-2 w-2 rounded-full ${
+                    socketState === "connected" ? "bg-white" : "bg-white/35"
+                  }`}
+                />
+                <span>{socketState === "connected" ? "Live updates connected" : "Live updates waiting for a selected chat"}</span>
+              </div>
+
+              <form onSubmit={handleSendMessage} className="mt-4 flex flex-col gap-3">
+                <label className="text-xs font-medium uppercase tracking-[0.2em] text-white/55">Message</label>
+                <textarea
+                  className="min-h-[112px] w-full resize-none border border-white/15 bg-black px-4 py-3 text-sm leading-6 text-white outline-none transition focus:border-white"
+                  value={messageForm.body}
+                  onChange={(event) => setMessageForm({ body: event.target.value })}
+                  placeholder={selectedFriend ? `Message @${selectedFriend.username}` : "Select a friend first"}
+                  disabled={!state.selectedConversationId || isPending}
+                />
+                <button
+                  type="submit"
+                  disabled={!state.selectedConversationId || isPending}
+                  className="self-end border border-white bg-white px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-black transition hover:bg-transparent hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isPending ? "Sending..." : "Send"}
+                </button>
+              </form>
+            </>
+          )}
+
+          {error ? <p className="mt-4 border border-white/12 p-3 text-sm text-white">{error}</p> : null}
         </section>
-      </div>
+      </div> : null}
     </div>
   );
 }
