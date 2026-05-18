@@ -32,7 +32,6 @@ app.use("*", async (c, next) => {
 
 app.route("/auth", auth);
 app.route("/servers", serverRoutes);
-app.route("/", socialRoutes);
 
 app.get("/health", async (c) => {
   const databaseConnected = await checkDatabaseConnection();
@@ -55,6 +54,8 @@ app.get("/", (c) => {
 app.get("/setup/summary", async (c) => {
   return c.json(await getDatabaseSummary());
 });
+
+app.route("/", socialRoutes);
 
 app.get(
   "/ws",
