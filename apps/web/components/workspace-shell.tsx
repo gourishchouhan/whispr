@@ -106,12 +106,38 @@ export function WorkspaceShell() {
     let cancelled = false;
 
     async function loadWorkspace() {
+      let authResponse: Awaited<ReturnType<typeof getCurrentUser>>;
+
       try {
-        const [authResponse, friendData, serverData] = await Promise.all([getCurrentUser(), listFriends(), listServers()]);
+        authResponse = await getCurrentUser();
+      } catch {
+        if (!cancelled) {
+          router.replace("/login");
+        }
+
+        return;
+      }
+
+      if (cancelled) {
+        return;
+      }
+
+      setCurrentUser(authResponse.user);
+      setWsToken(authResponse.wsToken ?? null);
+
+      try {
+        const [friendResult, serverResult] = await Promise.allSettled([listFriends(), listServers()]);
 
         if (cancelled) {
           return;
         }
+
+        if (friendResult.status === "rejected") {
+          throw friendResult.reason;
+        }
+
+        const friendData = friendResult.value;
+        const serverData = serverResult.status === "fulfilled" ? serverResult.value : { servers: [] };
 
         const firstConversationId =
           friendData.friends.find((friend) => friend.conversationId)?.conversationId ?? null;
@@ -123,8 +149,6 @@ export function WorkspaceShell() {
 
         const firstServerId = serverData.servers[0]?.id ?? null;
 
-        setCurrentUser(authResponse.user);
-        setWsToken(authResponse.wsToken ?? null);
         setState({
           friends: friendData.friends,
           incomingRequests: friendData.incomingRequests,
@@ -136,9 +160,24 @@ export function WorkspaceShell() {
           searchResults: [],
           servers: serverData.servers,
         });
+
+        if (serverResult.status === "rejected") {
+          setError(serverResult.reason instanceof Error ? serverResult.reason.message : "Failed to load servers.");
+        }
       } catch {
         if (!cancelled) {
-          router.replace("/login");
+          setState((current) => ({
+            ...current,
+            friends: [],
+            incomingRequests: [],
+            outgoingRequests: [],
+            selectedConversationId: null,
+            selectedServerId: null,
+            messages: [],
+            nextMessageCursor: null,
+            servers: [],
+          }));
+          setError("Signed in, but failed to load workspace data. Try refreshing the app.");
         }
       } finally {
         if (!cancelled) {
