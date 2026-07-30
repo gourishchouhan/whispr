@@ -1,7 +1,5 @@
 # Whispr
 
-Bun monorepo for the Whispr app.
-
 ## Structure
 
 - `apps/web`: Next.js frontend for the web app
